@@ -120,6 +120,82 @@ in
     max-file = "3";
   };
 
+  # Deploys the web apps in itsdalmo/apps when main changes: every two minutes it
+  # fetches main into a checkout of its own and runs scripts/pull-deploy.sh,
+  # which builds and starts each app whose directory changed and goes back to
+  # the previous images if /up fails (see "When main changes" in the apps
+  # README). It's in the docker group, so it's as trusted as root: it only runs
+  # what has been merged to main.
+  #
+  # Once, after switching:
+  #   sudo -u apps-deploy ssh-keygen -t ed25519 -N "" -C apps-deploy@dalmolab -f /var/lib/apps-deploy/.ssh/id_ed25519
+  #   gh repo deploy-key add <(sudo cat /var/lib/apps-deploy/.ssh/id_ed25519.pub) -R itsdalmo/apps -t "apps-deploy on dalmolab"
+  # and copy litestream.env and meldfra.env from ~/.config/apps on dalmobox to
+  # /var/lib/apps-deploy/.config/apps/ (owned by apps-deploy, mode 0600). It
+  # doesn't run until the key exists.
+  users.users.apps-deploy = {
+    isSystemUser = true;
+    group = "apps-deploy";
+    extraGroups = [ "docker" ];
+    home = "/var/lib/apps-deploy";
+    createHome = true;
+  };
+  users.groups.apps-deploy = { };
+
+  systemd.tmpfiles.rules = [
+    "d /var/lib/apps-deploy/.ssh 0700 apps-deploy apps-deploy -"
+    "d /var/lib/apps-deploy/.config 0700 apps-deploy apps-deploy -"
+    "d /var/lib/apps-deploy/.config/apps 0700 apps-deploy apps-deploy -"
+  ];
+
+  programs.ssh.knownHosts."github.com".publicKey =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+
+  systemd.services.apps-deploy = {
+    description = "Deploy the web apps from main in itsdalmo/apps";
+    requires = [ "docker.service" ];
+    after = [
+      "docker.service"
+      "network-online.target"
+    ];
+    wants = [ "network-online.target" ];
+    unitConfig.ConditionPathExists = "/var/lib/apps-deploy/.ssh/id_ed25519";
+    path = with pkgs; [
+      bash
+      config.virtualisation.docker.package
+      coreutils
+      curl
+      git
+      gnugrep
+      gnused
+      jq
+      openssh
+    ];
+    environment.GIT_SSH_COMMAND = "ssh -i /var/lib/apps-deploy/.ssh/id_ed25519 -o IdentitiesOnly=yes";
+    serviceConfig = {
+      Type = "oneshot";
+      User = "apps-deploy";
+      Group = "apps-deploy";
+      WorkingDirectory = "/var/lib/apps-deploy";
+      # Update the checkout first, so the script that runs is the one on main.
+      ExecStartPre = pkgs.writeShellScript "apps-deploy-fetch" ''
+        set -euo pipefail
+        if [ ! -d apps/.git ]; then
+          git clone --quiet git@github.com:itsdalmo/apps.git apps
+        fi
+        git -C apps fetch --quiet origin main
+        git -C apps checkout --quiet --force --detach FETCH_HEAD
+        git -C apps clean --quiet -ffdx
+      '';
+      ExecStart = "/var/lib/apps-deploy/apps/scripts/pull-deploy.sh";
+    };
+  };
+
+  systemd.timers.apps-deploy = {
+    wantedBy = [ "timers.target" ];
+    timerConfig.OnCalendar = "*:0/2";
+  };
+
   # Automatic system updates at 5 AM
   system.autoUpgrade = {
     enable = true;
