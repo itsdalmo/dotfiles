@@ -87,10 +87,10 @@ in
   services.tailscale.enable = true;
 
   # Run single-node k3s for itsdalmo/apps instead of Docker (nixos.nix enables
-  # Docker by default). Pin the minor version so system.autoUpgrade does not
-  # advance Kubernetes minor releases unattended. Disable servicelb so DNAT
-  # rules cannot bypass the tailscale0-only firewall, and disable bundled
-  # Traefik so Flux manages Traefik alongside the apps.
+  # Docker by default). Pin the minor version to keep Kubernetes upgrades
+  # explicit. Disable servicelb so DNAT rules cannot bypass the tailscale0-only
+  # firewall, and disable bundled Traefik so Flux manages Traefik alongside the
+  # apps.
   virtualisation.docker.enable = lib.mkForce false;
 
   services.k3s = {
@@ -135,13 +135,4 @@ in
     443
     6443
   ];
-
-  # Automatic system updates at 5 AM
-  system.autoUpgrade = {
-    enable = true;
-    flake = "github:itsdalmo/dotfiles#dalmolab";
-    dates = "06:00";
-    operation = "boot";
-    allowReboot = true;
-  };
 }
