@@ -55,7 +55,6 @@ in
     extraGroups = [
       "wheel"
       "networkmanager"
-      "docker"
       "k3s"
     ];
     openssh.authorizedKeys.keys = [
@@ -87,8 +86,37 @@ in
   # Install tailscale
   services.tailscale.enable = true;
 
-  # The Salus HomeKit bridge runs in Docker Compose (itsdalmo/apps, salus/) with
-  # host networking, so it can advertise itself over mDNS on the LAN. Only open
+  # Run single-node k3s for itsdalmo/apps instead of Docker (nixos.nix enables
+  # Docker by default). Pin the minor version so system.autoUpgrade does not
+  # advance Kubernetes minor releases unattended. Disable servicelb so DNAT
+  # rules cannot bypass the tailscale0-only firewall, and disable bundled
+  # Traefik so Flux manages Traefik alongside the apps.
+  virtualisation.docker.enable = lib.mkForce false;
+
+  services.k3s = {
+    enable = true;
+    role = "server";
+    package = pkgs.k3s_1_35;
+    extraFlags = [
+      "--disable=traefik"
+      "--disable=servicelb"
+      "--write-kubeconfig-mode=0640"
+      "--write-kubeconfig-group=k3s"
+      "--tls-san=dalmolab"
+      "--tls-san=dalmolab.wombat-woodpecker.ts.net"
+      "--tls-san=100.97.238.115"
+    ];
+  };
+
+  # Trust k3s Flannel/CNI interfaces so pod-to-service and pod-to-host traffic
+  # works with the NixOS firewall enabled.
+  networking.firewall.trustedInterfaces = [
+    "cni0"
+    "flannel.1"
+  ];
+
+  # The Salus HomeKit bridge runs in k3s (itsdalmo/apps, salus/) with
+  # hostNetwork, so it can advertise itself over mDNS on the LAN. Only open
   # on the LAN, where Apple Home connects.
   networking.firewall.interfaces.enp1s0 = {
     allowedTCPPorts = [
@@ -99,26 +127,14 @@ in
     ];
   };
 
-  # Web apps (itsdalmo/apps) run with Docker Compose. Traefik uses host networking,
-  # so this decides where they are reachable: only over Tailscale.
+  # Web apps (itsdalmo/apps) run in k3s behind Traefik (hostNetwork: true), so
+  # this decides where both Traefik (80/443) and the k3s API (6443) are
+  # reachable: only over Tailscale.
   networking.firewall.interfaces.tailscale0.allowedTCPPorts = [
     80
     443
+    6443
   ];
-
-  # The OpenTelemetry Collector (itsdalmo/apps, observability/) uses host
-  # networking and receives OTLP/HTTP on the gateway of the apps-telemetry
-  # bridge, so only containers on that network can send telemetry.
-  networking.firewall.interfaces.br-otel.allowedTCPPorts = [ 4318 ];
-
-  # The Collector reads the containers' logs from Docker's JSON files (the
-  # NixOS default is journald). Existing containers keep their driver until
-  # they are recreated.
-  virtualisation.docker.logDriver = "json-file";
-  virtualisation.docker.daemon.settings.log-opts = {
-    max-size = "10m";
-    max-file = "3";
-  };
 
   # Automatic system updates at 5 AM
   system.autoUpgrade = {
