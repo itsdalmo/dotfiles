@@ -5,7 +5,7 @@
   ...
 }:
 let
-  homeDirectory = if pkgs.stdenv.isDarwin then "/Users/${user}" else "/home/${user}";
+  homeDirectory = if pkgs.stdenv.hostPlatform.isDarwin then "/Users/${user}" else "/home/${user}";
 
   # Codex follows symlinked skill directories, but skips a SKILL.md that is
   # itself a symlink. Materialize the skill tree so every skill definition is
@@ -131,7 +131,7 @@ in
     "lazygit/config.yml".source = ../files/.config/lazygit/config.yml;
   }
   // (
-    if pkgs.stdenv.isDarwin then
+    if pkgs.stdenv.hostPlatform.isDarwin then
       {
         "ghostty/macos".source = ../files/.config/ghostty/macos;
       }
@@ -301,8 +301,10 @@ in
     enableFishIntegration = true;
     enableZshIntegration = true;
     defaultCommand = "fd --follow --hidden";
-    fileWidgetCommand = "fd --follow --hidden .";
-    fileWidgetOptions = [ "--preview 'bat --color=always {}' --preview-window '~3'" ];
+    fileWidget = {
+      command = "fd --follow --hidden .";
+      options = [ "--preview 'bat --color=always {}' --preview-window '~3'" ];
+    };
     defaultOptions = [
       "--highlight-line"
       "--info=inline-right"
