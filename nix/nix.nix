@@ -16,8 +16,8 @@
       trusted-users = [
         "root"
       ]
-      ++ lib.optionals pkgs.stdenv.isLinux [ "@wheel" ]
-      ++ lib.optionals pkgs.stdenv.isDarwin [ "@admin" ];
+      ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ "@wheel" ]
+      ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ "@admin" ];
     };
     optimise = {
       automatic = true;

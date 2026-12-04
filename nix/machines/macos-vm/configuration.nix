@@ -39,6 +39,8 @@ in
   # nix-darwin will not touch the user unless its specified here
   users.knownUsers = [ user ];
 
+  system.primaryUser = user;
+
   networking = {
     hostName = hostName;
     computerName = hostName;
