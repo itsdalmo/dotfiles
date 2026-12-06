@@ -310,12 +310,12 @@ in
 
       idle.behavior = {
         lock = {
-          timeout = 300;
+          timeout = 1200;
           action = "lock";
           enabled = true;
         };
         "screen-off" = {
-          timeout = 600;
+          timeout = 1500;
           action = "screen_off";
           enabled = true;
         };
