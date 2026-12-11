@@ -136,7 +136,6 @@ in
   );
 
   home.packages = with pkgs; [
-    age
     apko
     awscli2
     awsv
