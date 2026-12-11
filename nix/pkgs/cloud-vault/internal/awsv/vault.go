@@ -1,20 +1,18 @@
 package awsv
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	"filippo.io/age"
+	"github.com/itsdalmo/dotfiles/cloud-vault/internal/agevault"
 )
 
 const minSessionRemaining = 5 * time.Minute
@@ -37,49 +35,42 @@ type SessionCredentials struct {
 
 // Vault manages age-encrypted static source credentials and cached role sessions.
 type Vault struct {
-	ConfigDir       string
-	CacheDir        string
+	ConfigDir        string
+	CacheDir         string
 	ScryptWorkFactor int // 0 uses age's default (18).
 }
 
 // DefaultVault returns a Vault rooted at XDG_CONFIG_HOME/awsv and XDG_CACHE_HOME/awsv.
 func DefaultVault() (*Vault, error) {
-	home, err := os.UserHomeDir()
+	configDir, err := agevault.XDGDir("XDG_CONFIG_HOME", ".config", "awsv")
 	if err != nil {
-		return nil, fmt.Errorf("resolve home directory: %w", err)
+		return nil, err
 	}
-	configHome := os.Getenv("XDG_CONFIG_HOME")
-	if configHome == "" {
-		configHome = filepath.Join(home, ".config")
-	}
-	cacheHome := os.Getenv("XDG_CACHE_HOME")
-	if cacheHome == "" {
-		cacheHome = filepath.Join(home, ".cache")
+	cacheDir, err := agevault.XDGDir("XDG_CACHE_HOME", ".cache", "awsv")
+	if err != nil {
+		return nil, err
 	}
 	return &Vault{
-		ConfigDir: filepath.Join(configHome, "awsv"),
-		CacheDir:  filepath.Join(cacheHome, "awsv"),
+		ConfigDir: configDir,
+		CacheDir:  cacheDir,
 	}, nil
 }
 
-// SourcePath returns the path to the encrypted static credentials file.
 func (v *Vault) SourcePath(sourceProfile string) string {
 	return filepath.Join(v.ConfigDir, sourceProfile+".json.age")
 }
 
-// CachePath returns the path to the encrypted role session file.
 func (v *Vault) CachePath(profile string) string {
 	return filepath.Join(v.CacheDir, profile+".json.age")
 }
 
-// MetaPath returns the path to the non-secret cache metadata file.
 func (v *Vault) MetaPath(profile string) string {
 	return filepath.Join(v.CacheDir, profile+".meta")
 }
 
 // SaveSource encrypts and atomically writes static IAM credentials.
 func (v *Vault) SaveSource(sourceProfile string, creds SourceCredentials, passphrase string) error {
-	if err := validateName(sourceProfile, "source_profile"); err != nil {
+	if err := agevault.ValidateName(sourceProfile, "source_profile"); err != nil {
 		return err
 	}
 	if creds.AccessKeyID == "" || creds.SecretAccessKey == "" {
@@ -93,17 +84,17 @@ func (v *Vault) SaveSource(sourceProfile string, creds SourceCredentials, passph
 		return fmt.Errorf("marshal source credentials: %w", err)
 	}
 	plain = append(plain, '\n')
-	ciphertext, err := v.encrypt(plain, passphrase)
+	ciphertext, err := agevault.Encrypt(plain, passphrase, v.ScryptWorkFactor)
 	clear(plain)
 	if err != nil {
 		return fmt.Errorf("encrypt source credentials: %w", err)
 	}
-	return writeFileAtomic(v.SourcePath(sourceProfile), ciphertext)
+	return agevault.WriteFileAtomic(v.SourcePath(sourceProfile), ciphertext)
 }
 
 // LoadSource decrypts and parses static IAM credentials for sourceProfile.
 func (v *Vault) LoadSource(sourceProfile, passphrase string) (SourceCredentials, error) {
-	if err := validateName(sourceProfile, "source_profile"); err != nil {
+	if err := agevault.ValidateName(sourceProfile, "source_profile"); err != nil {
 		return SourceCredentials{}, err
 	}
 	path := v.SourcePath(sourceProfile)
@@ -114,7 +105,7 @@ func (v *Vault) LoadSource(sourceProfile, passphrase string) (SourceCredentials,
 		}
 		return SourceCredentials{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	plain, err := decrypt(ciphertext, passphrase)
+	plain, err := agevault.Decrypt(ciphertext, passphrase)
 	if err != nil {
 		return SourceCredentials{}, fmt.Errorf("decrypt %s: %w", path, err)
 	}
@@ -152,9 +143,6 @@ func (v *Vault) HasValidCache(profile, configHash string, now time.Time) bool {
 }
 
 // LoadSession decrypts a cached role session and verifies it has not expired.
-// Returns (creds, true, nil) on a usable hit, (zero, false, nil) if the
-// decrypted session is expired or corrupt, and a non-nil error if decryption
-// itself fails (e.g. wrong passphrase).
 func (v *Vault) LoadSession(profile, passphrase string, now time.Time) (SessionCredentials, bool, error) {
 	path := v.CachePath(profile)
 	ciphertext, err := os.ReadFile(path)
@@ -164,7 +152,7 @@ func (v *Vault) LoadSession(profile, passphrase string, now time.Time) (SessionC
 		}
 		return SessionCredentials{}, false, fmt.Errorf("read %s: %w", path, err)
 	}
-	plain, err := decrypt(ciphertext, passphrase)
+	plain, err := agevault.Decrypt(ciphertext, passphrase)
 	if err != nil {
 		return SessionCredentials{}, false, fmt.Errorf("decrypt %s: %w", path, err)
 	}
@@ -191,91 +179,16 @@ func (v *Vault) SaveSession(profile, configHash string, creds SessionCredentials
 		return fmt.Errorf("marshal session credentials: %w", err)
 	}
 	plain = append(plain, '\n')
-	ciphertext, err := v.encrypt(plain, passphrase)
+	ciphertext, err := agevault.Encrypt(plain, passphrase, v.ScryptWorkFactor)
 	clear(plain)
 	if err != nil {
 		return fmt.Errorf("encrypt session credentials: %w", err)
 	}
-	if err := writeFileAtomic(v.CachePath(profile), ciphertext); err != nil {
+	if err := agevault.WriteFileAtomic(v.CachePath(profile), ciphertext); err != nil {
 		return err
 	}
 	meta := fmt.Sprintf("%d %s\n", creds.Expiration.Unix(), configHash)
-	return writeFileAtomic(v.MetaPath(profile), []byte(meta))
-}
-
-func (v *Vault) encrypt(plaintext []byte, passphrase string) ([]byte, error) {
-	if passphrase == "" {
-		return nil, errors.New("passphrase must not be empty")
-	}
-	recipient, err := age.NewScryptRecipient(passphrase)
-	if err != nil {
-		return nil, err
-	}
-	if v.ScryptWorkFactor > 0 {
-		recipient.SetWorkFactor(v.ScryptWorkFactor)
-	}
-	var out bytes.Buffer
-	w, err := age.Encrypt(&out, recipient)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := w.Write(plaintext); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
-}
-
-func decrypt(ciphertext []byte, passphrase string) ([]byte, error) {
-	identity, err := age.NewScryptIdentity(passphrase)
-	if err != nil {
-		return nil, err
-	}
-	r, err := age.Decrypt(bytes.NewReader(ciphertext), identity)
-	if err != nil {
-		var noMatch *age.NoIdentityMatchError
-		if errors.As(err, &noMatch) {
-			return nil, errors.New("incorrect passphrase")
-		}
-		return nil, err
-	}
-	return io.ReadAll(r)
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create directory %s: %w", dir, err)
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
-	if err != nil {
-		return fmt.Errorf("create temp file in %s: %w", dir, err)
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp file: %w", err)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp file: %w", err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("rename %s to %s: %w", tmpName, path, err)
-	}
-	cleanup = false
-	return nil
+	return agevault.WriteFileAtomic(v.MetaPath(profile), []byte(meta))
 }
 
 func hashProfile(p RoleProfile) string {
@@ -296,11 +209,4 @@ func hashProfile(p RoleProfile) string {
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))
-}
-
-func validateName(name, label string) error {
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
-		return fmt.Errorf("invalid %s name: %q", label, name)
-	}
-	return nil
 }

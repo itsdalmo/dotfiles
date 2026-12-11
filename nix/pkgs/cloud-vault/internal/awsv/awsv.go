@@ -8,6 +8,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/itsdalmo/dotfiles/cloud-vault/internal/agevault"
+	"github.com/itsdalmo/dotfiles/cloud-vault/internal/tty"
 )
 
 const usageText = `Usage:
@@ -15,27 +18,12 @@ const usageText = `Usage:
   awsv add [--force] SOURCE_PROFILE
 `
 
-// ExitError carries a specific process exit status.
-type ExitError struct {
-	Code int
-	Err  error
-}
-
-func (e *ExitError) Error() string {
-	if e.Err == nil {
-		return ""
-	}
-	return e.Err.Error()
-}
-
-func (e *ExitError) Unwrap() error { return e.Err }
-
 // Runner holds awsv's dependencies for execution and testing.
 type Runner struct {
 	Vault    *Vault
 	Profiles ProfileLoader
 	Assumer  Assumer
-	Prompt   Prompter
+	Prompt   tty.Prompter
 	Now      func() time.Time
 	Environ  func() []string
 	Exec     func(argv []string, env []string) error
@@ -46,7 +34,7 @@ type Runner struct {
 func (r *Runner) Run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		fmt.Fprint(r.stderr(), usageText)
-		return &ExitError{Code: 2}
+		return &agevault.ExitError{Code: 2}
 	}
 	if args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprint(r.stderr(), usageText)
@@ -57,7 +45,7 @@ func (r *Runner) Run(ctx context.Context, args []string) error {
 	}
 	if strings.HasPrefix(args[0], "-") {
 		fmt.Fprint(r.stderr(), usageText)
-		return &ExitError{Code: 2}
+		return &agevault.ExitError{Code: 2}
 	}
 
 	profileName := args[0]
@@ -66,11 +54,7 @@ func (r *Runner) Run(ctx context.Context, args []string) error {
 		cmdArgs = cmdArgs[1:]
 	}
 	if len(cmdArgs) == 0 {
-		shell := os.Getenv("SHELL")
-		if shell == "" {
-			shell = "sh"
-		}
-		cmdArgs = []string{shell}
+		cmdArgs = []string{agevault.DefaultShell()}
 	}
 
 	return r.runExec(ctx, profileName, cmdArgs)
@@ -88,17 +72,17 @@ func (r *Runner) runAdd(args []string) error {
 			return nil
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return &ExitError{Code: 2, Err: fmt.Errorf("unknown flag: %s", arg)}
+				return &agevault.ExitError{Code: 2, Err: fmt.Errorf("unknown flag: %s", arg)}
 			}
 			positional = append(positional, arg)
 		}
 	}
 	if len(positional) != 1 {
 		fmt.Fprint(r.stderr(), usageText)
-		return &ExitError{Code: 2}
+		return &agevault.ExitError{Code: 2}
 	}
 	sourceProfile := positional[0]
-	if err := validateName(sourceProfile, "source_profile"); err != nil {
+	if err := agevault.ValidateName(sourceProfile, "source_profile"); err != nil {
 		return err
 	}
 
@@ -158,7 +142,6 @@ func (r *Runner) runExec(ctx context.Context, profileName string, cmdArgs []stri
 	configHash := hashProfile(profile)
 	cacheValid := r.Vault.HasValidCache(profile.Name, configHash, now)
 
-	// Fail fast if no cache is usable and the source key file doesn't exist yet.
 	if !cacheValid {
 		srcPath := r.Vault.SourcePath(profile.SourceProfile)
 		if _, err := os.Stat(srcPath); err != nil {

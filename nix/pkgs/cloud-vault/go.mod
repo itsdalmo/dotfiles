@@ -1,4 +1,4 @@
-module github.com/itsdalmo/dotfiles/awsv
+module github.com/itsdalmo/dotfiles/cloud-vault
 
 go 1.27.4
 

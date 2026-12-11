@@ -9,7 +9,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/itsdalmo/dotfiles/awsv"
+	"github.com/itsdalmo/dotfiles/cloud-vault/internal/agevault"
+	"github.com/itsdalmo/dotfiles/cloud-vault/internal/awsv"
+	"github.com/itsdalmo/dotfiles/cloud-vault/internal/tty"
 )
 
 func main() {
@@ -26,7 +28,7 @@ func main() {
 		Vault:    vault,
 		Profiles: awsv.LoadRoleProfile,
 		Assumer:  awsv.STSAssumer{},
-		Prompt:   awsv.TTYPrompter{},
+		Prompt:   tty.PrompterImpl{},
 		Exec: func(argv []string, env []string) error {
 			bin, err := exec.LookPath(argv[0])
 			if err != nil {
@@ -38,7 +40,7 @@ func main() {
 	}
 
 	if err := runner.Run(ctx, os.Args[1:]); err != nil {
-		var exitErr *awsv.ExitError
+		var exitErr *agevault.ExitError
 		if errors.As(err, &exitErr) {
 			if exitErr.Err != nil {
 				fmt.Fprintln(os.Stderr, "awsv:", exitErr.Err)

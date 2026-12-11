@@ -138,9 +138,9 @@ in
   home.packages = with pkgs; [
     apko
     awscli2
-    awsv
     azure-cli
     chart-testing
+    cloud-vault
     colima
     cosign
     dalmovim

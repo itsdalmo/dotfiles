@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/itsdalmo/dotfiles/cloud-vault/internal/agevault"
 )
 
 // RoleProfile describes the AWS CLI role settings loaded from ~/.aws/config.
@@ -32,7 +33,7 @@ type ProfileLoader func(ctx context.Context, profile string) (RoleProfile, error
 
 // LoadRoleProfile loads role settings from AWS shared config (~/.aws/config or AWS_CONFIG_FILE).
 func LoadRoleProfile(_ context.Context, profile string) (RoleProfile, error) {
-	if err := validateName(profile, "profile"); err != nil {
+	if err := agevault.ValidateName(profile, "profile"); err != nil {
 		return RoleProfile{}, err
 	}
 	cfgPath := os.Getenv("AWS_CONFIG_FILE")
@@ -60,7 +61,7 @@ func LoadRoleProfile(_ context.Context, profile string) (RoleProfile, error) {
 	if sourceProfile == "" {
 		return RoleProfile{}, fmt.Errorf("%q has no source_profile configured", profile)
 	}
-	if err := validateName(sourceProfile, "source_profile"); err != nil {
+	if err := agevault.ValidateName(sourceProfile, "source_profile"); err != nil {
 		return RoleProfile{}, err
 	}
 

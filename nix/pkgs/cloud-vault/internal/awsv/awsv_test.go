@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/itsdalmo/dotfiles/cloud-vault/internal/agevault"
 )
 
 type fakePrompt struct {
@@ -72,7 +74,7 @@ func testVault(t *testing.T) *Vault {
 	return &Vault{
 		ConfigDir:        filepath.Join(dir, "config"),
 		CacheDir:         filepath.Join(dir, "cache"),
-		ScryptWorkFactor: 10, // fast in unit tests
+		ScryptWorkFactor: 10,
 	}
 }
 
@@ -143,13 +145,11 @@ func TestAddAndLoadSource(t *testing.T) {
 		t.Fatalf("unexpected creds: %+v", creds)
 	}
 
-	// Refuse overwrite without --force.
 	r.Prompt = &fakePrompt{}
 	if err := r.Run(context.Background(), []string{"add", "itsdalmo"}); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("expected --force error, got %v", err)
 	}
 
-	// Overwrite with --force.
 	r.Prompt = &fakePrompt{
 		lines:   []string{"AKIAUPDATED"},
 		secrets: []string{"SECUPDATED", "pass2", "pass2"},
@@ -162,7 +162,6 @@ func TestAddAndLoadSource(t *testing.T) {
 		t.Fatalf("unexpected updated creds: %+v, err=%v", creds, err)
 	}
 
-	// Mismatched passphrase.
 	r.Prompt = &fakePrompt{
 		lines:   []string{"AKIAX"},
 		secrets: []string{"SECX", "a", "b"},
@@ -230,7 +229,6 @@ func TestExecCacheLifecycle(t *testing.T) {
 		return r.Run(context.Background(), args)
 	}
 
-	// 1. Cache miss: 1 passphrase prompt + 1 MFA prompt + 1 STS call.
 	p1 := &fakePrompt{secrets: []string{"secret-pass", "123456"}}
 	if err := runOnce(p1, "admin", "--", "env", "-0"); err != nil {
 		t.Fatalf("cache miss run: %v", err)
@@ -256,7 +254,6 @@ func TestExecCacheLifecycle(t *testing.T) {
 	}
 	assertNoPlaintextSecrets(t, v.CacheDir, "AKIASRC", "SRCSEC", "ASIATEMP1", "TEMPSEC1", "TEMPTOK1")
 
-	// 2. Cache hit: 1 passphrase prompt, 0 MFA prompts, 0 new STS calls.
 	p2 := &fakePrompt{secrets: []string{"secret-pass"}}
 	if err := runOnce(p2, "admin", "--", "true"); err != nil {
 		t.Fatalf("cache hit run: %v", err)
@@ -268,16 +265,14 @@ func TestExecCacheLifecycle(t *testing.T) {
 		t.Fatalf("expected cached token ASIATEMP1")
 	}
 
-	// 3. Wrong passphrase on cache hit fails immediately (0 STS calls).
 	p3 := &fakePrompt{secrets: []string{"wrong-pass"}}
-	if err := runOnce(p3, "admin", "--", "true"); err == nil {
-		t.Fatalf("expected wrong passphrase error")
+	if err := runOnce(p3, "admin", "--", "true"); err == nil || !strings.Contains(err.Error(), "incorrect passphrase") {
+		t.Fatalf("expected incorrect passphrase error, got %v", err)
 	}
 	if assumer.calls != 1 {
 		t.Fatalf("wrong passphrase must not call STS; calls=%d", assumer.calls)
 	}
 
-	// 4. Config change invalidates cache.
 	profile.DurationSeconds = 7200
 	p4 := &fakePrompt{secrets: []string{"secret-pass", "654321"}}
 	if err := runOnce(p4, "admin", "--", "true"); err != nil {
@@ -287,7 +282,6 @@ func TestExecCacheLifecycle(t *testing.T) {
 		t.Fatalf("expected refresh on config change; calls=%d, env=%v", assumer.calls, envMap(gotEnv))
 	}
 
-	// 5. Expiry within 5-minute buffer triggers refresh.
 	now = now.Add(56 * time.Minute)
 	p5 := &fakePrompt{secrets: []string{"secret-pass", "111222"}}
 	if err := runOnce(p5, "admin", "--", "true"); err != nil {
@@ -297,7 +291,6 @@ func TestExecCacheLifecycle(t *testing.T) {
 		t.Fatalf("expected refresh near expiry; calls=%d", assumer.calls)
 	}
 
-	// 6. STS failure fails cleanly without invoking Exec.
 	now = now.Add(2 * time.Hour)
 	assumer.err = errors.New("AccessDenied")
 	p6 := &fakePrompt{secrets: []string{"secret-pass", "000000"}}
@@ -360,7 +353,6 @@ role_arn = arn:aws:iam::123456789012:role/readonly
 		t.Fatal(err)
 	}
 
-	// Simulate running inside another AWS session with stale ambient vars.
 	t.Setenv("HOME", tmp)
 	t.Setenv("AWS_CONFIG_FILE", cfgPath)
 	t.Setenv("AWS_ENDPOINT_URL_STS", srv.URL)
@@ -420,7 +412,6 @@ role_arn = arn:aws:iam::123456789012:role/readonly
 	}
 	assertNoPlaintextSecrets(t, tmp, "AKIASRC123", "SRCSEC123", "ASIAE2E", "SECE2E", "TOKE2E")
 
-	// Profile without region preserves AWS_DEFAULT_REGION.
 	r.Prompt = &fakePrompt{secrets: []string{"pass"}}
 	if err := r.Run(context.Background(), []string{"no-region", "--", "true"}); err != nil {
 		t.Fatalf("no-region Run failed: %v", err)
@@ -430,7 +421,6 @@ role_arn = arn:aws:iam::123456789012:role/readonly
 		t.Fatalf("expected preserved AWS_DEFAULT_REGION=eu-west-1, got %q", em2["AWS_DEFAULT_REGION"])
 	}
 
-	// Non-role profile rejected cleanly.
 	if err := r.Run(context.Background(), []string{"itsdalmo", "--", "true"}); err == nil || !strings.Contains(err.Error(), "no role_arn") {
 		t.Fatalf("expected no role_arn error, got %v", err)
 	}
@@ -449,7 +439,7 @@ func TestCLIUsageAndValidation(t *testing.T) {
 		t.Fatalf("--help should succeed, got %v", err)
 	}
 
-	var exitErr *ExitError
+	var exitErr *agevault.ExitError
 	if err := r.Run(context.Background(), nil); !errors.As(err, &exitErr) || exitErr.Code != 2 {
 		t.Fatalf("empty args should exit 2, got %v", err)
 	}

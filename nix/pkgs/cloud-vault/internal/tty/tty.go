@@ -1,4 +1,4 @@
-package awsv
+package tty
 
 import (
 	"bufio"
@@ -15,22 +15,22 @@ type Prompter interface {
 	ReadSecret(prompt string) (string, error)
 }
 
-// TTYPrompter reads interactive prompts directly from /dev/tty so stdout
+// PrompterImpl reads interactive prompts directly from /dev/tty so stdout
 // remains clean for child commands and pipelines.
-type TTYPrompter struct{}
+type PrompterImpl struct{}
 
 // ReadLine displays prompt on /dev/tty and returns the trimmed line.
-func (TTYPrompter) ReadLine(prompt string) (string, error) {
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+func (PrompterImpl) ReadLine(prompt string) (string, error) {
+	f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return "", fmt.Errorf("open /dev/tty: %w", err)
 	}
-	defer tty.Close()
+	defer f.Close()
 
-	if _, err := fmt.Fprint(tty, prompt); err != nil {
+	if _, err := fmt.Fprint(f, prompt); err != nil {
 		return "", err
 	}
-	line, err := bufio.NewReader(tty).ReadString('\n')
+	line, err := bufio.NewReader(f).ReadString('\n')
 	if err != nil && len(line) == 0 {
 		return "", err
 	}
@@ -38,18 +38,18 @@ func (TTYPrompter) ReadLine(prompt string) (string, error) {
 }
 
 // ReadSecret displays prompt on /dev/tty with echo disabled and returns the input.
-func (TTYPrompter) ReadSecret(prompt string) (string, error) {
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+func (PrompterImpl) ReadSecret(prompt string) (string, error) {
+	f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return "", fmt.Errorf("open /dev/tty: %w", err)
 	}
-	defer tty.Close()
+	defer f.Close()
 
-	if _, err := fmt.Fprint(tty, prompt); err != nil {
+	if _, err := fmt.Fprint(f, prompt); err != nil {
 		return "", err
 	}
-	raw, err := term.ReadPassword(int(tty.Fd()))
-	_, _ = fmt.Fprintln(tty)
+	raw, err := term.ReadPassword(int(f.Fd()))
+	_, _ = fmt.Fprintln(f)
 	if err != nil {
 		return "", err
 	}
