@@ -53,9 +53,6 @@ in
     LC_CTYPE = "en_US.UTF-8";
     AWS_DEFAULT_REGION = "eu-west-1";
     AWS_PAGER = "";
-    # The keychain and gnome-keyring ask for their password in a window, which
-    # doesn't show over ssh. The file backend asks in the terminal instead.
-    AWS_VAULT_BACKEND = "file";
     DOTNET_ROOT = "${pkgs.dotnetCorePackages.sdk_10_0}/share/dotnet";
     EDITOR = "nvim";
     GOPATH = "$HOME/go";
@@ -65,7 +62,6 @@ in
   };
 
   home.shellAliases = {
-    awsv = "aws-vault exec";
     cat = "bat";
     g = "git";
     gc = "git checkout";
@@ -141,10 +137,10 @@ in
 
   home.packages = with pkgs; [
     apko
-    aws-vault
     awscli2
     azure-cli
     chart-testing
+    cloud-vault
     colima
     cosign
     dalmovim

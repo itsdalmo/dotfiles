@@ -74,6 +74,7 @@
       formatter = forEachSystem (pkgs: pkgs.nixfmt);
 
       packages = forEachSystem (pkgs: {
+        cloud-vault = pkgs.cloud-vault;
         dalmovim = pkgs.dalmovim;
         github-work = pkgs.github-work;
       });
