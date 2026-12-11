@@ -8,6 +8,7 @@ inputs: final: prev: {
   );
 
   # Custom packages
+  awsv = final.callPackage ../pkgs/awsv { };
   dalmovim = final.callPackage ../pkgs/dalmovim { };
   github-work = final.callPackage ../pkgs/github-work { };
   tfcheck = final.callPackage ../pkgs/tfcheck { };

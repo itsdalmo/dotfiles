@@ -53,6 +53,43 @@ sudo nixos-rebuild switch --flake github:itsdalmo/dotfiles#nixos-vm
 ./scripts/vm.sh rebuild
 ```
 
+## AWS role sessions
+
+Run `awsv ROLE_PROFILE -- command [args...]` to give a process temporary AWS
+credentials, or `awsv ROLE_PROFILE` to open a shell. AWS CLI resolves the role
+and MFA device from the existing profiles in `~/.aws/config`. The source
+profile reads its static key pair from a passphrase-encrypted age file.
+
+To migrate an existing aws-vault file store, open a Bash shell with
+`nix shell nixpkgs#aws-vault nixpkgs#age --command bash`. Set
+`source_profile` below to the profile that owns the key pair. Its role
+profiles should already specify `source_profile`, `role_arn` and `mfa_serial`.
+
+```bash
+(
+  set -euo pipefail
+  set +x
+  umask 077
+  source_profile=YOUR_SOURCE_PROFILE
+  directory="$HOME/.config/awsv"
+  key_file="$directory/$source_profile.json.age"
+  mkdir -p "$directory"
+  if [[ -e "$key_file" ]]; then echo "Already exists: $key_file" >&2; exit 1; fi
+
+  # Unlock the old store before age prompts for the new passphrase.
+  credentials=$(AWS_VAULT_BACKEND=file aws-vault export --no-session --format=json "$source_profile")
+  printf '%s\n' "$credentials" | age --passphrase -o "$key_file"
+  unset credentials
+  aws configure set credential_process "age --decrypt \"$key_file\"" --profile "$source_profile"
+)
+```
+
+Verify the role with `awsv ROLE_PROFILE -- aws sts get-caller-identity` before
+retiring the old store. Use an interactive terminal over SSH. AWS CLI caches
+role sessions under `~/.aws/cli/cache` and may unlock the source file even
+when it reuses a session. The child process inherits credentials with a fixed
+expiry, so a long-running command needs a role session that covers its runtime.
+
 ## Comparing generations
 
 In order to compare generations we can first build the derivation and then look at the diff:
