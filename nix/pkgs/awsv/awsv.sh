@@ -11,6 +11,11 @@ if [[ $# -eq 0 ]]; then set -- "${SHELL:-sh}"; fi
 # Resolve the requested profile even when called inside another AWS session.
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
 unset AWS_ACCOUNT_ID AWS_CREDENTIAL_EXPIRATION AWS_PROFILE AWS_DEFAULT_PROFILE
+region=$(aws configure get region --profile "$profile" 2>/dev/null || true)
+if [[ -n $region ]]; then
+  export AWS_REGION=$region AWS_DEFAULT_REGION=$region
+fi
+unset region
 credentials=$(aws configure export-credentials --profile "$profile" --format env-no-export)
 while IFS= read -r assignment; do
   case "$assignment" in
