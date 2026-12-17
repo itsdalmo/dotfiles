@@ -8,6 +8,7 @@ inputs: final: prev: {
   );
 
   # Custom packages
+  cloud-vault = final.callPackage ../pkgs/cloud-vault { };
   dalmovim = final.callPackage ../pkgs/dalmovim { };
   github-work = final.callPackage ../pkgs/github-work { };
   tfcheck = final.callPackage ../pkgs/tfcheck { };
