@@ -57,7 +57,10 @@ in
     # doesn't show over ssh. The file backend asks in the terminal instead.
     AWS_VAULT_BACKEND = "file";
     DOTNET_ROOT = "${pkgs.dotnetCorePackages.sdk_10_0}/share/dotnet";
-    EDITOR = "nvim";
+    # Other programs mostly open temporary files, which can have secrets (e.g. sops
+    # and kubectl edit). --clean skips the config, which would keep them in undo files,
+    # shada, logs and the clipboard. git and zk have their own setting, and use nvim.
+    EDITOR = "nvim --clean -n";
     GOPATH = "$HOME/go";
     PAGER = "less -FirSwX";
     RIPGREP_CONFIG_PATH = "${config.xdg.configHome}/ripgrep/ripgreprc";
