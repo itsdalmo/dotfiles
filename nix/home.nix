@@ -93,10 +93,6 @@ in
           name = ".ssh/allowed_signers";
           permissions = "644";
         }
-        {
-          name = ".ssh/authorized_keys";
-          permissions = "600";
-        }
       ];
       copy = file: {
         name = file.name + "_source";
